@@ -1140,10 +1140,9 @@
     });
     out.sort(function (a, b) {
       var ra = store.progress[a.id], rb = store.progress[b.id];
-      var pa = ra.lastResult === 'wrong' ? 0 : 1;
-      var pb = rb.lastResult === 'wrong' ? 0 : 1;
-      if (pa !== pb) return pa - pb;
-      return (rb.lastAt || 0) - (ra.lastAt || 0);
+      var ta = wrongAtOf(ra), tb = wrongAtOf(rb);
+      if (ta !== tb) return ta - tb;
+      return (ra.lastAt || 0) - (rb.lastAt || 0);
     });
     return out;
   }
