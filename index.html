@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F7F8FA" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#17181A" media="(prefers-color-scheme: dark)">
+<title>刷题库</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script>
+(function () {
+  try {
+    var theme = 'light', fontStep = 2;
+    try { if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) theme = 'dark'; } catch (e) {}
+    try {
+      var raw = window.localStorage.getItem('quiz.v1.settings');
+      if (raw) {
+        var s = JSON.parse(raw);
+        if (s && (s.theme === 'dark' || s.theme === 'light')) theme = s.theme;
+        if (s && typeof s.fontStep === 'number' && s.fontStep === Math.floor(s.fontStep) && s.fontStep >= 0 && s.fontStep <= 4) fontStep = s.fontStep;
+      }
+    } catch (e) {}
+    document.documentElement.setAttribute('data-theme', theme);
+    document.documentElement.style.setProperty('--fs', String([0.85, 0.92, 1, 1.12, 1.25][fontStep]));
+  } catch (e) {}
+})();
+</script>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar" aria-label="主导航">
+    <button class="brand" data-nav="chapter" type="button" aria-label="返回工作台">
+      <span class="brand-mark" aria-hidden="true">题</span>
+      <span class="brand-text">
+        <span class="brand-name">刷题库</span>
+        <span class="brand-sub">多题库练习平台</span>
+      </span>
+    </button>
+
+    <div class="bank-switch">
+      <button class="bank-switch-btn" id="bankSwitchBtn" data-act="bank-menu" type="button" aria-haspopup="true" aria-expanded="false" aria-label="切换题库">
+        <span class="bank-mark" id="bankMark" aria-hidden="true">库</span>
+        <span class="bank-switch-text">
+          <span class="bank-switch-name" id="bankName">加载中</span>
+          <span class="bank-switch-sub" id="bankSub">题库</span>
+        </span>
+        <span class="bank-switch-caret" aria-hidden="true">▾</span>
+      </button>
+      <div class="bank-menu" id="bankMenu" role="menu" aria-label="题库列表"></div>
+    </div>
+
+    <nav class="nav">
+      <div class="nav-group">
+        <p class="nav-group-title">练习</p>
+        <button class="nav-item" data-nav="chapter" type="button" aria-label="章节练习">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H10a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4z"/><path d="M20 5.5A1.5 1.5 0 0 0 18.5 4H14a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z"/></svg><span class="nav-label">章节练习</span>
+        </button>
+        <button class="nav-item" data-nav="type" type="button" aria-label="题型练习">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span class="nav-label">题型练习</span>
+        </button>
+      </div>
+      <div class="nav-group">
+        <p class="nav-group-title">考试</p>
+        <button class="nav-item" data-nav="exam" type="button" aria-label="模拟考试">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4.5l3 1.8"/></svg><span class="nav-label">模拟考试</span>
+        </button>
+      </div>
+      <div class="nav-group">
+        <p class="nav-group-title">我的</p>
+        <button class="nav-item" data-nav="wrong" type="button" aria-label="错题本">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M9.5 9.5l5 5M14.5 9.5l-5 5"/></svg><span class="nav-label">错题本</span><span class="nav-badge" data-badge="wrong"></span>
+        </button>
+        <button class="nav-item" data-nav="fav" type="button" aria-label="收藏">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4.5l2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4L4.2 10.2l5.4-.8z"/></svg><span class="nav-label">收藏</span><span class="nav-badge" data-badge="fav"></span>
+        </button>
+        <button class="nav-item" data-nav="banks" type="button" aria-label="题库管理">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5-8 4.5-8-4.5z"/><path d="M4 12l8 4.5 8-4.5"/><path d="M4 16.5l8 4.5 8-4.5"/></svg><span class="nav-label">题库管理</span>
+        </button>
+        <button class="nav-item" data-nav="sync" type="button" aria-label="同步">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4h-4"/></svg><span class="nav-label">同步</span>
+        </button>
+        <button class="nav-item" data-nav="settings" type="button" aria-label="系统设置">
+          <svg class="nav-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="nav-label">系统设置</span>
+        </button>
+      </div>
+    </nav>
+    <div class="sidebar-foot"><span id="sideMeta">题库加载中</span></div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="topbar-bank" id="topBank">题库</span>
+        <p class="topbar-crumb" id="crumb">题库 / 工作台</p>
+        <h1 class="topbar-title" id="viewTitle">工作台</h1>
+      </div>
+      <div class="topbar-right" id="topActions"></div>
+    </header>
+    <main class="content" id="view"></main>
+  </div>
+
+  <nav class="tabbar" aria-label="底部导航">
+    <button class="tab-item" data-nav="chapter" type="button" aria-label="练习">
+      <svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H10a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4z"/><path d="M20 5.5A1.5 1.5 0 0 0 18.5 4H14a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z"/></svg><span class="tab-label">练习</span>
+    </button>
+    <button class="tab-item" data-nav="exam" type="button" aria-label="考试">
+      <svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4.5l3 1.8"/></svg><span class="tab-label">考试</span>
+    </button>
+    <button class="tab-item" data-nav="wrong" type="button" aria-label="错题">
+      <svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M9.5 9.5l5 5M14.5 9.5l-5 5"/></svg><span class="tab-label">错题</span>
+    </button>
+    <button class="tab-item" data-nav="fav" type="button" aria-label="收藏">
+      <svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4.5l2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4L4.2 10.2l5.4-.8z"/></svg><span class="tab-label">收藏</span>
+    </button>
+    <button class="tab-item" data-nav="me" type="button" aria-label="我的">
+      <svg class="tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M4.8 20c.6-3.6 3.6-5.6 7.2-5.6s6.6 2 7.2 5.6"/></svg><span class="tab-label">我的</span>
+    </button>
+  </nav>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
