@@ -28,13 +28,14 @@
   var SYNC_DESC = 'mayuan-quiz-sync';
   var SYNC_DEBOUNCE = 8000;
 
-  var TYPE_LABEL = { single: '单选', multi: '多选', judge: '判断' };
-  var TYPE_ORDER = ['single', 'multi', 'judge'];
+  var TYPE_LABEL = { single: '单选', multi: '多选', judge: '判断', fill: '填空' };
+  var TYPE_ORDER = ['single', 'multi', 'judge', 'fill'];
   var EXAM_MINUTES = [30, 45, 60, 90, 120];
   var DEFAULT_SPEC = {
     single: { count: 80, points: 0.5 },
     multi: { count: 20, points: 2 },
-    judge: { count: 40, points: 0.5 }
+    judge: { count: 40, points: 0.5 },
+    fill: { count: 0, points: 0 }
   };
 
   function kProgress(id) { return 'quiz.v1.progress.' + id; }
@@ -197,7 +198,65 @@
     return a;
   }
 
+  function fillNorm(v) {
+    return String(v == null ? '' : v)
+      .replace(/[\s\u00a0\u3000]+/g, '')
+      .replace(/（/g, '(').replace(/）/g, ')')
+      .replace(/；/g, ';').replace(/，/g, ',').replace(/：/g, ':')
+      .replace(/“|”/g, '"').replace(/‘|’/g, "'")
+      .replace(/[−–—]/g, '-').replace(/×/g, '*').replace(/÷/g, '/')
+      .replace(/＋/g, '+').replace(/＝/g, '=').replace(/－/g, '-')
+      .replace(/²/g, '^2').replace(/³/g, '^3').replace(/⁴/g, '^4')
+      .toLowerCase();
+  }
+
+  function fillBlankAlts(q, i) {
+    var bl = Array.isArray(q.blanks) ? q.blanks : [];
+    var a = bl[i];
+    if (Array.isArray(a)) return a;
+    if (a != null) return [String(a)];
+    return [String((q.answer || [])[i] == null ? '' : (q.answer || [])[i])];
+  }
+
+  function fillBlankOk(q, i, val) {
+    var got = fillNorm(val);
+    if (!got) return false;
+    var alts = fillBlankAlts(q, i);
+    for (var j = 0; j < alts.length; j++) {
+      if (fillNorm(alts[j]) === got) return true;
+    }
+    return false;
+  }
+
+  function hasAnyAnswer(q, selected) {
+    if (!q) return false;
+    if (!Array.isArray(selected)) return false;
+    if (q.type === 'fill') {
+      return selected.some(function (x) { return String(x == null ? '' : x).trim() !== ''; });
+    }
+    return selected.length > 0;
+  }
+
+  function fillAllFilled(q, selected) {
+    if (!q || q.type !== 'fill') return false;
+    var n = Array.isArray(q.blanks) && q.blanks.length ? q.blanks.length : (q.answer || []).length;
+    if (!n) return false;
+    if (!Array.isArray(selected)) return false;
+    for (var i = 0; i < n; i++) {
+      if (!String(selected[i] == null ? '' : selected[i]).trim()) return false;
+    }
+    return true;
+  }
+
   function sameAnswer(q, selected) {
+    if (q.type === 'fill') {
+      var n = Array.isArray(q.blanks) && q.blanks.length ? q.blanks.length : (q.answer || []).length;
+      if (!n) return false;
+      for (var fi = 0; fi < n; fi++) {
+        if (!fillBlankOk(q, fi, selected ? selected[fi] : '')) return false;
+      }
+      return true;
+    }
     var ans = (q.answer || []).map(String).sort();
     var sel = (selected || []).map(String).sort();
     if (ans.length !== sel.length) return false;
@@ -367,6 +426,7 @@
     var out = [];
     if (window.MAYUAN && Array.isArray(window.MAYUAN.questions)) out.push({ id: BUILTIN_ID, src: window.MAYUAN, fallback: '马克思主义基本原理概论' });
     if (window.SHUJUKU && Array.isArray(window.SHUJUKU.questions)) out.push({ id: 'shujuku', src: window.SHUJUKU, fallback: '数据结构' });
+    if (window.SHUJUKU_REAL && Array.isArray(window.SHUJUKU_REAL.questions)) out.push({ id: 'shujuku-real', src: window.SHUJUKU_REAL, fallback: '数据结构·做过的章节测验' });
     return out;
   }
 
@@ -393,6 +453,16 @@
     if (ans == null) ans = [];
     if (!Array.isArray(ans)) ans = [ans];
     out.answer = ans.map(String);
+    if (out.type === 'fill') {
+      var bl = Array.isArray(q.blanks) ? q.blanks : [];
+      out.blanks = bl.length ? bl.map(function (arr) {
+        if (!Array.isArray(arr)) return [String(arr)];
+        return arr.map(String).filter(function (x) { return x !== ''; });
+      }) : out.answer.map(function (a) { return [String(a)]; });
+      if (!out.answer.length) out.answer = out.blanks.map(function (arr) { return arr.length ? arr[0] : ''; });
+    } else {
+      out.blanks = [];
+    }
     return out;
   }
 
@@ -402,6 +472,8 @@
     var spec = cloneSpec(DEFAULT_SPEC);
     if (item.id === 'shujuku') {
       spec = cloneSpec({ single: { count: 10, points: 1 }, multi: { count: 0, points: 0 }, judge: { count: 5, points: 3 } });
+    } else if (item.id === 'shujuku-real') {
+      spec = cloneSpec({ single: { count: 10, points: 1 }, multi: { count: 0, points: 0 }, judge: { count: 5, points: 3 }, fill: { count: 5, points: 4 } });
     }
     return {
       id: item.id,
@@ -516,6 +588,14 @@
       if (!q.type) q.type = 'single';
       q.chapter = q.chapter == null ? DEFAULT_CHAPTER : String(q.chapter);
       q.difficulty = q.difficulty == null ? '' : String(q.difficulty);
+      if (q.type === 'fill') {
+        if (!Array.isArray(q.blanks) || !q.blanks.length) {
+          q.blanks = q.answer.map(function (a) { return [String(a)]; });
+        }
+        q.blanks = q.blanks.map(function (arr) {
+          return Array.isArray(arr) ? arr.map(String) : [String(arr)];
+        });
+      }
     });
     QUESTIONS = CUR.questions;
     QMAP = {};
@@ -635,6 +715,14 @@
     ids.forEach(function (qid) {
       var v = srcAns[qid];
       if (!Array.isArray(v)) return;
+      var qf = QMAP[qid];
+      if (qf && qf.type === 'fill') {
+        var bn = Array.isArray(qf.blanks) && qf.blanks.length ? qf.blanks.length : Math.max(1, v.length);
+        var fsel = [];
+        for (var fi = 0; fi < bn; fi++) fsel.push(v[fi] == null ? '' : String(v[fi]));
+        if (hasAnyAnswer(qf, fsel)) answers[qid] = fsel;
+        return;
+      }
       var sel = [];
       v.forEach(function (k) { var s = String(k); if (s && sel.indexOf(s) < 0) sel.push(s); });
       if (sel.length) answers[qid] = sel;
@@ -693,7 +781,7 @@
 
   function examSessionStats(s) {
     var answered = 0;
-    s.ids.forEach(function (qid) { if ((s.answers[qid] || []).length) answered++; });
+    s.ids.forEach(function (qid) { if (hasAnyAnswer(QMAP[qid], s.answers[qid] || [])) answered++; });
     return { answered: answered, total: s.ids.length, left: Math.max(0, Math.round((s.endsAt - Date.now()) / 1000)), endsAt: s.endsAt };
   }
 
@@ -1264,7 +1352,7 @@
 
   function paperEntries(qs, spec) {
     var s = normalizeSpec(spec);
-    var pool = { single: 0, multi: 0, judge: 0 };
+    var pool = { single: 0, multi: 0, judge: 0, fill: 0 };
     (qs || []).forEach(function (q) { if (q && pool[q.type] != null) pool[q.type] += 1; });
     return TYPE_ORDER.map(function (t) {
       var want = Math.max(0, Math.floor(s[t].count));
@@ -1741,6 +1829,12 @@
 
   function answerText(q, arr) {
     if (!arr || !arr.length) return '未作答';
+    if (q.type === 'fill') {
+      var n = Array.isArray(q.blanks) && q.blanks.length ? q.blanks.length : arr.length;
+      var parts = [];
+      for (var fi = 0; fi < n; fi++) parts.push('第' + (fi + 1) + '空：' + String(arr[fi] == null ? '' : arr[fi]));
+      return parts.join('；');
+    }
     if (q.type === 'judge') return arr.join('、');
     return arr.slice().sort().join('、');
   }
@@ -1773,9 +1867,38 @@
     ]);
   }
 
+  function fillRows(q, sel, judged, mode, opts) {
+    sel = sel || [];
+    opts = opts || {};
+    var n = Array.isArray(q.blanks) && q.blanks.length ? q.blanks.length : (q.answer || []).length;
+    var wrap = h('div', { class: 'fill-wrap' });
+    for (var i = 0; i < n; i++) {
+      var val = sel[i] == null ? '' : String(sel[i]);
+      var inp = h('input', {
+        class: 'text-input fill-input',
+        dataset: { 'fill-index': i },
+        attrs: {
+          type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
+          'aria-label': '第 ' + (i + 1) + ' 空', placeholder: '填写第 ' + (i + 1) + ' 空'
+        }
+      });
+      inp.value = val;
+      if (judged || mode === 'review') {
+        inp.disabled = true;
+        inp.classList.add(fillBlankOk(q, i, val) ? 'fill-ok' : 'fill-bad');
+      }
+      wrap.appendChild(h('label', { class: 'fill-row' }, [
+        h('span', { class: 'fill-no', text: '第 ' + (i + 1) + ' 空' }),
+        inp
+      ]));
+    }
+    return wrap;
+  }
+
   function optionRows(q, sel, judged, mode, opts) {
     sel = sel || [];
     opts = opts || {};
+    if (q.type === 'fill') return fillRows(q, sel, judged, mode, opts);
     var hideWrong = !!opts.hideWrong;
     var mark = !!opts.mark;
     var keys = Object.keys(q.options || {});
@@ -1858,7 +1981,7 @@
     var kids = [
       opts.noFav ? null : favButton(opts.favLevel || 0),
       h('div', { class: 'tags' }, [typeTag(q), h('span', { class: 'tag', text: q.chapter })]),
-      h('p', { class: 'stem', text: q.stem }),
+      h('p', { class: 'stem' + (q.type === 'fill' ? ' stem-fill' : ''), text: q.stem }),
       optionRows(q, optSel, optJudged, opts.mode, { hideWrong: !!opts.hideWrong, mark: !!opts.showAnswer }),
       opts.hint ? h('p', { class: 'hint', text: opts.hint }) : null,
       opts.judged ? verdictBlock(q, opts.judged) : null,
@@ -1912,7 +2035,7 @@
         showAnswer: recite,
         hideWrong: recite && !!SETTINGS.hideWrong,
         mode: 'practice',
-        hint: (!recite && !judged && q.type === 'multi') ? '多选题：选出全部正确项后点“确认答案”。' : null
+        hint: (!recite && !judged && q.type === 'multi') ? '多选题：选出全部正确项后点“确认答案”。' : ((!recite && !judged && q.type === 'fill') ? '填空题：每个空分别填写，填完后点“提交答案”。忽略空格与大小写。' : null)
       }),
       h('div', { class: 'navrow' }, [
         h('button', { class: 'btn', dataset: { act: 'prev' }, attrs: { type: 'button', disabled: idx === 0 ? true : null, 'aria-label': '上一题' }, text: '上一题' }),
@@ -1971,6 +2094,17 @@
           dataset: { act: 'confirm-multi' },
           attrs: { type: 'button', disabled: sel.length ? null : true, 'aria-label': '确认答案' },
           text: sel.length ? '确认答案（已选 ' + sel.length + ' 项）' : '确认答案'
+        })
+      ]));
+    }
+    if (!recite && !judged && q.type === 'fill') {
+      nodes.push(h('div', { class: 'actionbar fill-bar' }, [
+        h('span', { class: 'actionbar-count', text: '共 ' + ((q.blanks || []).length) + ' 空' }),
+        h('button', {
+          class: 'btn btn-primary',
+          dataset: { act: 'fill-submit' },
+          attrs: { type: 'button', disabled: fillAllFilled(q, sel) ? null : true, 'aria-label': '提交答案' },
+          text: '提交答案'
         })
       ]));
     }
@@ -2189,7 +2323,9 @@
 
   function paperCount(spec) {
     var s = normalizeSpec(spec);
-    return s.single.count + s.multi.count + s.judge.count;
+    var n = 0;
+    TYPE_ORDER.forEach(function (t) { n += s[t].count; });
+    return n;
   }
 
   function paperTotal(spec) {
@@ -2384,7 +2520,7 @@
       h('section', { class: 'card setup-card' }, [
         h('p', { class: 'kicker', text: '卷面说明' }),
         h('h2', { class: 'setup-title', attrs: { id: 'paperTitle' }, text: paperTitle(entries) }),
-        h('p', { class: 'setup-sub', text: '按本库设置的卷面抽题，单选、多选、判断分别按章节比例分层抽取。' }),
+        h('p', { class: 'setup-sub', text: '按本库设置的卷面抽题，各题型分别按章节比例分层抽取。' }),
         h('div', { class: 'divider' }),
         paperPanel(spec),
         h('p', { class: 'notice' + (shorts ? '' : ' hide'), attrs: { id: 'paperNotice' }, text: shorts }),
@@ -2464,7 +2600,7 @@
     }
     var total = exam.ids.length;
     var answered = 0;
-    exam.ids.forEach(function (id) { if ((exam.answers[id] || []).length) answered++; });
+    exam.ids.forEach(function (id) { if (hasAnyAnswer(QMAP[id], exam.answers[id] || [])) answered++; });
 
     var nodes = [
       h('div', { class: 'pbar', attrs: { role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(total), 'aria-valuenow': String(exam.index + 1), 'aria-label': '考试进度' } }, [
@@ -2480,7 +2616,7 @@
         sel: exam.answers[q.id] || [],
         judged: null,
         mode: 'exam',
-        hint: q.type === 'multi' ? '多选题：点选可切换，交卷时按全对得分。' : '考试中不显示答案与解析，交卷后可逐题回顾。'
+        hint: q.type === 'multi' ? '多选题：点选可切换，交卷时按全对得分。' : (q.type === 'fill' ? '填空题：每个空分别填写，交卷后显示参考答案。' : '考试中不显示答案与解析，交卷后可逐题回顾。')
       }),
       h('div', { class: 'navrow' }, [
         h('button', { class: 'btn', dataset: { act: 'exam-prev' }, attrs: { type: 'button', disabled: exam.index === 0 ? true : null, 'aria-label': '上一题' }, text: '上一题' }),
@@ -2490,7 +2626,7 @@
     ];
 
     var cells = exam.ids.map(function (id, i) {
-      var has = (exam.answers[id] || []).length > 0;
+      var has = hasAnyAnswer(QMAP[id], exam.answers[id] || []);
       return h('button', {
         class: 'cell' + (has ? ' answered' : '') + (i === exam.index ? ' current' : ''),
         dataset: { act: 'exam-jump', idx: i },
@@ -2578,7 +2714,7 @@
           h('span', { class: 'tag', text: q.chapter }),
           h('span', { class: 'verdict-chip' + chipCls, text: d.unanswered ? '未答' : (d.ok ? '答对' : '答错') })
         ]),
-        h('p', { class: 'stem', text: q.stem }),
+        h('p', { class: 'stem' + (q.type === 'fill' ? ' stem-fill' : ''), text: q.stem }),
         optionRows(q, d.selected, { ok: d.ok, selected: d.selected }, 'review'),
         h('p', { class: 'answer-line', attrs: { style: 'margin-top:8px' }, text: '正确答案：' + answerText(q, q.answer) + ' · 你的答案：' + answerText(q, d.selected) }),
         analysisBlock(q)
@@ -2612,7 +2748,7 @@
           h('span', { class: 'tag', text: q.chapter }),
           h('span', { class: 'verdict-chip' + chipCls, text: d.unanswered ? '未答' : (d.ok ? '答对' : '答错') })
         ]),
-        h('p', { class: 'stem', text: q.stem }),
+        h('p', { class: 'stem' + (q.type === 'fill' ? ' stem-fill' : ''), text: q.stem }),
         optionRows(q, sel, { ok: d.ok, selected: sel }, 'review'),
         h('p', { class: 'answer-line', attrs: { style: 'margin-top:8px' }, text: '正确答案：' + answerText(q, q.answer) + ' · 你的答案：' + answerText(q, sel) }),
         analysisBlock(q)
@@ -2741,6 +2877,7 @@
         h('span', { class: 'tag type-single', text: '单选 ' + countTypeOf(b, 'single') }),
         h('span', { class: 'tag type-multi', text: '多选 ' + countTypeOf(b, 'multi') }),
         h('span', { class: 'tag type-judge', text: '判断 ' + countTypeOf(b, 'judge') }),
+        h('span', { class: 'tag type-fill', text: '填空 ' + countTypeOf(b, 'fill') }),
         h('span', { class: 'tag', text: '模拟卷 ' + bankPaperText(b) }),
         h('span', { class: 'tag', text: '最近正确率 ' + (stat.rate == null ? '—' : stat.rate + '%') })
       ])
@@ -2899,7 +3036,7 @@
   }
 
   function allSpecForQuestions(qs) {
-    var counts = { single: 0, multi: 0, judge: 0 };
+    var counts = { single: 0, multi: 0, judge: 0, fill: 0 };
     (qs || []).forEach(function (q) { if (counts[q.type] != null) counts[q.type] += 1; });
     var out = {};
     TYPE_ORDER.forEach(function (t) {
@@ -3468,6 +3605,21 @@
     answerCurrent(sel.slice());
   }
 
+  function syncFillBar(q, arr) {
+    var btn = document.querySelector('.actionbar [data-act="fill-submit"]');
+    if (!btn) return;
+    btn.disabled = !fillAllFilled(q, arr);
+  }
+
+  function submitFill() {
+    var q = currentQ();
+    if (!q || !sess || ui.recite || sess.judged[q.id]) return;
+    if (q.type !== 'fill') return;
+    var sel = sess.selections[q.id] || [];
+    if (!fillAllFilled(q, sel)) { showToast('请先填完所有空'); return; }
+    answerCurrent(sel.slice());
+  }
+
   function moveIndex(delta) {
     if (!sess) return;
     var next = sess.index + delta;
@@ -3672,7 +3824,7 @@
       var q = QMAP[id];
       if (!q) return;
       var sel = (exam.answers[id] || []).slice();
-      var isUn = sel.length === 0;
+      var isUn = !hasAnyAnswer(q, sel);
       var ok = !isUn && sameAnswer(q, sel);
       var entry = null;
       for (var i = 0; i < entries.length; i++) { if (entries[i].type === q.type) { entry = entries[i]; break; } }
@@ -4580,6 +4732,7 @@
     if (act === 'pick') { pickOption(btn); return; }
     if (act === 'judge') { judgeFromButton(btn); return; }
     if (act === 'confirm-multi') { confirmMulti(); return; }
+    if (act === 'fill-submit') { submitFill(); return; }
     if (act === 'practice-mode') {
       var reciteOn = btn.getAttribute('data-mode') === 'recite';
       if (!!ui.recite !== reciteOn) {
@@ -4758,7 +4911,7 @@
       if (paperCount(pSpec) <= 0) { showToast('至少要有一道题'); return; }
       var pName40 = pName.slice(0, 40);
       var pTpls = loadTemplates().filter(function (t) { return t && t.name !== pName40; });
-      pTpls.unshift({ name: pName40, single: pSpec.single, multi: pSpec.multi, judge: pSpec.judge, ts: Date.now() });
+      pTpls.unshift({ name: pName40, single: pSpec.single, multi: pSpec.multi, judge: pSpec.judge, fill: pSpec.fill, ts: Date.now() });
       if (pTpls.length > 20) pTpls.length = 20;
       writeLS(LS_TEMPLATES, pTpls);
       render();
@@ -4933,7 +5086,7 @@
       var tn40 = tn.slice(0, 40);
       var tpls = loadTemplates().filter(function (t) { return t && t.name !== tn40; });
       var spec = normalizeSpec(im3.spec);
-      tpls.unshift({ name: tn40, single: spec.single, multi: spec.multi, judge: spec.judge, ts: Date.now() });
+      tpls.unshift({ name: tn40, single: spec.single, multi: spec.multi, judge: spec.judge, fill: spec.fill, ts: Date.now() });
       if (tpls.length > 20) tpls.length = 20;
       writeLS(LS_TEMPLATES, tpls);
       render();
@@ -4975,6 +5128,20 @@
   document.addEventListener('input', function (ev) {
     var t = ev.target;
     if (!t || !t.getAttribute) return;
+    var fillIdx = t.getAttribute('data-fill-index');
+    if (fillIdx != null) {
+      var fi = parseInt(fillIdx, 10);
+      var qf = null;
+      if (view.name === 'practice' && sess) qf = currentQ();
+      else if (view.name === 'exam' && exam) qf = examCurrent();
+      if (!qf || qf.type !== 'fill' || !isFinite(fi)) return;
+      var holder = (view.name === 'practice') ? sess.selections : exam.answers;
+      if (!Array.isArray(holder[qf.id])) holder[qf.id] = [];
+      holder[qf.id][fi] = t.value;
+      if (view.name === 'practice') syncFillBar(qf, holder[qf.id]);
+      else saveExamSession();
+      return;
+    }
     if (t.id === 'fontRange') {
       var fsVal = parseInt(t.value, 10);
       if (!isFinite(fsVal)) return;
