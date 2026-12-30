@@ -555,6 +555,33 @@
     return storeRemove('shujuku-shots').then(function () { return true; }).catch(function () { return true; });
   }
 
+  // “数据结构题库_平台导入稿”那份自建库的45道题已经全部包含在三套模拟卷里，自动清掉重复副本。
+  function removeDuplicateImportBanks() {
+    var target = findBank('shujuku');
+    if (!target || !Array.isArray(target.questions) || !target.questions.length) return Promise.resolve(true);
+    function key(q) { return q.type + '|' + String(q.stem == null ? '' : q.stem).replace(/\s+/g, ''); }
+    var seen = {};
+    target.questions.forEach(function (q) { seen[key(q)] = 1; });
+    var ids = [];
+    BANKS.forEach(function (b) {
+      if (!b || b.builtin) return;
+      if (String(b.name || '').indexOf('数据结构题库_平台导入稿') !== 0) return;
+      var qs = Array.isArray(b.questions) ? b.questions : [];
+      if (!qs.length) return;
+      var allDup = qs.every(function (q) { return !!seen[key(q)]; });
+      if (allDup) ids.push(b.id);
+    });
+    if (!ids.length) return Promise.resolve(true);
+    ids.forEach(function (bid) {
+      var at = findBankIndex(bid);
+      if (at >= 0) BANKS.splice(at, 1);
+      [kProgress(bid), kExam(bid), kLast(bid), kLastJudged(bid), kExamSession(bid), kExamDetail(bid)].forEach(function (k) { rmLS(k); });
+    });
+    var chain = Promise.resolve(true);
+    ids.forEach(function (bid) { chain = chain.then(function () { return storeRemove(bid).catch(function () { return true; }).then(function () { return true; }); }); });
+    return chain;
+  }
+
   function normalizeProgress(v) {
     var p = (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
     Object.keys(p).forEach(function (k) {
@@ -837,8 +864,11 @@
     }).then(function () {
       return removeRetiredBanks();
     }).then(function () {
+      return removeDuplicateImportBanks();
+    }).then(function () {
       var want = readLS(LS_CURRENT, '');
       if (want === 'shujuku-shots') want = 'shujuku-real';
+      if (!findBank(want) && findBank('shujuku')) want = 'shujuku';
       var pick = findBank(want) ? want : (BANKS.length ? BANKS[0].id : null);
       var savedMin = parseInt(readLS(LS_MINUTES, ''), 10);
       if (isFinite(savedMin) && savedMin >= 1 && savedMin <= 600) ui.minutes = savedMin;
