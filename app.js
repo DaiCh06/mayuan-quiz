@@ -429,6 +429,7 @@
     if (window.MAYUAN && Array.isArray(window.MAYUAN.questions)) out.push({ id: BUILTIN_ID, src: window.MAYUAN, fallback: '马克思主义基本原理概论' });
     if (window.SHUJUKU && Array.isArray(window.SHUJUKU.questions)) out.push({ id: 'shujuku', src: window.SHUJUKU, fallback: '数据结构' });
     if (window.SHUJUKU_REAL && Array.isArray(window.SHUJUKU_REAL.questions)) out.push({ id: 'shujuku-real', src: window.SHUJUKU_REAL, fallback: '数据结构·做过的章节测验' });
+    if (window.SHUJUKU_SHOTS && Array.isArray(window.SHUJUKU_SHOTS.questions)) out.push({ id: 'shujuku-shots', src: window.SHUJUKU_SHOTS, fallback: '数据结构·截图题库' });
     return out;
   }
 
@@ -476,6 +477,8 @@
       spec = cloneSpec({ single: { count: 10, points: 1 }, multi: { count: 0, points: 0 }, judge: { count: 5, points: 3 } });
     } else if (item.id === 'shujuku-real') {
       spec = cloneSpec({ single: { count: 10, points: 1 }, multi: { count: 0, points: 0 }, judge: { count: 5, points: 3 }, fill: { count: 5, points: 4 } });
+    } else if (item.id === 'shujuku-shots') {
+      spec = cloneSpec({ single: { count: 10, points: 1 }, multi: { count: 0, points: 0 }, judge: { count: 5, points: 2 }, fill: { count: 5, points: 2 }, essay: { count: 1, points: 10 } });
     }
     return {
       id: item.id,
