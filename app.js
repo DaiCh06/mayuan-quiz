@@ -363,8 +363,14 @@
   }
 
   /* ---------- 题库模型 ---------- */
-  function dataSig() {
-    var src = window.MAYUAN;
+  function builtinSources() {
+    var out = [];
+    if (window.MAYUAN && Array.isArray(window.MAYUAN.questions)) out.push({ id: BUILTIN_ID, src: window.MAYUAN, fallback: '马克思主义基本原理概论' });
+    if (window.SHUJUKU && Array.isArray(window.SHUJUKU.questions)) out.push({ id: 'shujuku', src: window.SHUJUKU, fallback: '数据结构' });
+    return out;
+  }
+
+  function dataSig(src) {
     if (!src || !Array.isArray(src.questions)) return '';
     var at = (src.meta && src.meta.generatedAt) || '';
     return String(src.questions.length) + ':' + at + ':' + ((src.meta && src.meta.total) || 0);
@@ -390,18 +396,22 @@
     return out;
   }
 
-  function builtinBank() {
-    var src = window.MAYUAN || {};
+  function builtinBank(item) {
+    var src = item.src || {};
     var list = Array.isArray(src.questions) ? src.questions : [];
+    var spec = cloneSpec(DEFAULT_SPEC);
+    if (item.id === 'shujuku') {
+      spec = cloneSpec({ single: { count: 10, points: 1 }, multi: { count: 0, points: 0 }, judge: { count: 5, points: 3 } });
+    }
     return {
-      id: BUILTIN_ID,
-      name: (src.meta && src.meta.title) ? String(src.meta.title) : '马克思主义基本原理概论',
+      id: item.id,
+      name: (src.meta && src.meta.title) ? String(src.meta.title) : item.fallback,
       builtin: true,
       createdAt: Date.now(),
-      examTemplate: cloneSpec(DEFAULT_SPEC),
+      examTemplate: spec,
       chapters: Array.isArray(src.chapters) ? src.chapters.map(String) : [],
       questions: list.map(normalizeQuestion),
-      seedSig: dataSig()
+      seedSig: dataSig(src)
     };
   }
 
@@ -428,12 +438,12 @@
     return out;
   }
 
-  function ensureBuiltin() {
-    var at = findBankIndex(BUILTIN_ID);
-    var fresh = builtinBank();
+  function ensureBuiltinOne(item) {
+    var at = findBankIndex(item.id);
+    var fresh = builtinBank(item);
     if (at < 0) {
       if (!fresh.questions.length) return Promise.resolve(false);
-      BANKS.unshift(fresh);
+      BANKS.push(fresh);
       return storePut(fresh).then(function () { return true; }).catch(function (err) {
         BOOT_ERR = err && err.message ? err.message : '内置题库写入失败';
         return true;
@@ -444,12 +454,21 @@
       bank.questions = fresh.questions;
       bank.chapters = fresh.chapters;
       bank.seedSig = fresh.seedSig;
-      if (!bank.examTemplate) bank.examTemplate = cloneSpec(DEFAULT_SPEC);
+      if (!bank.examTemplate) bank.examTemplate = fresh.examTemplate;
       bank.builtin = true;
       return storePut(bank).then(function () { return true; }).catch(function () { return true; });
     }
     bank.builtin = true;
     return Promise.resolve(true);
+  }
+
+  function ensureBuiltin() {
+    var items = builtinSources();
+    var chain = Promise.resolve(true);
+    items.forEach(function (item) {
+      chain = chain.then(function () { return ensureBuiltinOne(item); });
+    });
+    return chain;
   }
 
   function normalizeProgress(v) {
