@@ -1454,3 +1454,16 @@ button { font-family: inherit; }
   .wrong-group-rows { padding: 0 12px; }
   .wrong-stat-num { font-size: calc(20px * var(--fs, 1)); }
 }
+
+/* ---------- 填空题 ---------- */
+.tag.type-fill { background: rgba(110, 91, 255, .12); color: var(--primary-2); }
+.stem-fill { white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-size: calc(14px * var(--fs, 1)); line-height: 1.65; background: var(--hover); border-radius: 10px; padding: 12px 14px; }
+.fill-wrap { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+.fill-row { display: flex; align-items: center; gap: 10px; }
+.fill-no { flex: none; min-width: 3.6em; font-size: calc(12px * var(--fs, 1)); color: var(--text-3); }
+.fill-input { flex: 1; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--text); font-size: calc(15px * var(--fs, 1)); font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; }
+.fill-input:focus { border-color: var(--primary); outline: none; box-shadow: 0 0 0 3px rgba(51, 112, 255, .12); }
+.fill-input:disabled { opacity: .9; -webkit-text-fill-color: var(--text); }
+.fill-input.fill-ok { border-color: var(--success); background: rgba(0, 180, 42, .06); }
+.fill-input.fill-bad { border-color: var(--danger); background: rgba(245, 63, 63, .06); }
+.fill-bar { margin-top: 12px; }
