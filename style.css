@@ -1467,3 +1467,14 @@ button { font-family: inherit; }
 .fill-input.fill-ok { border-color: var(--success); background: rgba(0, 180, 42, .06); }
 .fill-input.fill-bad { border-color: var(--danger); background: rgba(245, 63, 63, .06); }
 .fill-bar { margin-top: 12px; }
+
+/* ---------- 主观题 ---------- */
+.tag.type-essay { background: rgba(245, 63, 63, .10); color: var(--danger); }
+.essay-input { display: block; width: 100%; min-height: 150px; margin-top: 14px; padding: 12px 14px; resize: vertical; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--text); font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-size: calc(14px * var(--fs, 1)); line-height: 1.65; }
+.essay-input:focus { border-color: var(--primary); outline: none; box-shadow: 0 0 0 3px rgba(51, 112, 255, .12); }
+.essay-static { margin-top: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--hover); padding: 12px 14px; }
+.essay-static-label { font-size: calc(12px * var(--fs, 1)); color: var(--text-3); margin-bottom: 6px; }
+.essay-static-body { white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; font-size: calc(14px * var(--fs, 1)); line-height: 1.65; color: var(--text); }
+.essay-static-body.empty { color: var(--text-3); }
+.essay-bar .btn { flex: 1; }
+.essay-score-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
