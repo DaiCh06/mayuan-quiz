@@ -28,14 +28,15 @@
   var SYNC_DESC = 'mayuan-quiz-sync';
   var SYNC_DEBOUNCE = 8000;
 
-  var TYPE_LABEL = { single: '单选', multi: '多选', judge: '判断', fill: '填空' };
-  var TYPE_ORDER = ['single', 'multi', 'judge', 'fill'];
+  var TYPE_LABEL = { single: '单选', multi: '多选', judge: '判断', fill: '填空', essay: '主观' };
+  var TYPE_ORDER = ['single', 'multi', 'judge', 'fill', 'essay'];
   var EXAM_MINUTES = [30, 45, 60, 90, 120];
   var DEFAULT_SPEC = {
     single: { count: 80, points: 0.5 },
     multi: { count: 20, points: 2 },
     judge: { count: 40, points: 0.5 },
-    fill: { count: 0, points: 0 }
+    fill: { count: 0, points: 0 },
+    essay: { count: 0, points: 0 }
   };
 
   function kProgress(id) { return 'quiz.v1.progress.' + id; }
@@ -231,7 +232,7 @@
   function hasAnyAnswer(q, selected) {
     if (!q) return false;
     if (!Array.isArray(selected)) return false;
-    if (q.type === 'fill') {
+    if (q.type === 'fill' || q.type === 'essay') {
       return selected.some(function (x) { return String(x == null ? '' : x).trim() !== ''; });
     }
     return selected.length > 0;
@@ -249,6 +250,7 @@
   }
 
   function sameAnswer(q, selected) {
+    if (q.type === 'essay') return false;
     if (q.type === 'fill') {
       var n = Array.isArray(q.blanks) && q.blanks.length ? q.blanks.length : (q.answer || []).length;
       if (!n) return false;
@@ -523,6 +525,8 @@
     }
     var bank = BANKS[at];
     if (!bank.questions || bank.seedSig !== fresh.seedSig) {
+      if (item.id === 'shujuku' && bank.name === '数据结构') bank.name = fresh.name;
+      if (item.id === 'shujuku-real' && bank.name === '数据结构·做过的章节测验') bank.name = fresh.name;
       bank.questions = fresh.questions;
       bank.chapters = fresh.chapters;
       bank.seedSig = fresh.seedSig;
@@ -1352,7 +1356,7 @@
 
   function paperEntries(qs, spec) {
     var s = normalizeSpec(spec);
-    var pool = { single: 0, multi: 0, judge: 0, fill: 0 };
+    var pool = { single: 0, multi: 0, judge: 0, fill: 0, essay: 0 };
     (qs || []).forEach(function (q) { if (q && pool[q.type] != null) pool[q.type] += 1; });
     return TYPE_ORDER.map(function (t) {
       var want = Math.max(0, Math.floor(s[t].count));
@@ -1829,6 +1833,7 @@
 
   function answerText(q, arr) {
     if (!arr || !arr.length) return '未作答';
+    if (q.type === 'essay') return String(arr[0] == null ? '' : arr[0]).trim() || '未作答';
     if (q.type === 'fill') {
       var n = Array.isArray(q.blanks) && q.blanks.length ? q.blanks.length : arr.length;
       var parts = [];
@@ -1851,6 +1856,12 @@
   }
 
   function verdictBlock(q, judged) {
+    if (q.type === 'essay') {
+      return h('div', { class: 'verdict ' + (judged.ok ? 'ok' : 'bad'), attrs: { role: 'status' } }, [
+        h('span', { class: 'verdict-badge', text: judged.ok ? '已掌握' : '需复习' }),
+        h('span', { class: 'verdict-text', text: judged.ok ? '自评：这题我会了' : '已记入错题本，过几天再做一遍' })
+      ]);
+    }
     return h('div', { class: 'verdict ' + (judged.ok ? 'ok' : 'bad'), attrs: { role: 'status' } }, [
       h('span', { class: 'verdict-badge', text: judged.ok ? '答对' : '答错' }),
       h('span', { class: 'verdict-text', text: '正确答案：' + answerText(q, q.answer) }),
@@ -1862,9 +1873,27 @@
     var text = String(q.analysis == null ? '' : q.analysis).trim();
     if (!text) return null;
     return h('section', { class: 'analysis' }, [
-      h('div', { class: 'analysis-title', text: '解析' }),
+      h('div', { class: 'analysis-title', text: q.type === 'essay' ? '参考答案' : '解析' }),
       h('div', { class: 'analysis-body', text: text })
     ]);
+  }
+
+  function essayRows(q, sel, judged, mode, opts) {
+    opts = opts || {};
+    var draft = sel && sel.length ? String(sel[0] == null ? '' : sel[0]) : '';
+    var locked = judged || mode === 'review' || !!opts.lock;
+    if (locked) {
+      return h('div', { class: 'essay-static' }, [
+        h('div', { class: 'essay-static-label', text: '我的作答' }),
+        h('div', { class: 'essay-static-body' + (draft.trim() ? '' : ' empty'), text: draft.trim() ? draft : '（没有写草稿）' })
+      ]);
+    }
+    var ta = h('textarea', {
+      class: 'text-input essay-input',
+      attrs: { rows: '6', placeholder: '在这里写你的思路、步骤或代码；不写也可以直接看参考答案。', 'aria-label': '主观题作答' }
+    });
+    ta.value = draft;
+    return ta;
   }
 
   function fillRows(q, sel, judged, mode, opts) {
@@ -1899,6 +1928,7 @@
     sel = sel || [];
     opts = opts || {};
     if (q.type === 'fill') return fillRows(q, sel, judged, mode, opts);
+    if (q.type === 'essay') return essayRows(q, sel, judged, mode, opts);
     var hideWrong = !!opts.hideWrong;
     var mark = !!opts.mark;
     var keys = Object.keys(q.options || {});
@@ -1975,17 +2005,19 @@
   }
 
   function questionCard(q, opts) {
-    var answerView = opts.showAnswer ? { ok: true, selected: (q.answer || []).slice() } : null;
+    var essay = q.type === 'essay';
+    var answerView = (!essay && opts.showAnswer) ? { ok: true, selected: (q.answer || []).slice() } : null;
     var optJudged = answerView || opts.judged;
     var optSel = answerView ? answerView.selected : opts.sel;
+    var showRef = !!(opts.judged || opts.showAnswer || opts.revealAnswer);
     var kids = [
       opts.noFav ? null : favButton(opts.favLevel || 0),
       h('div', { class: 'tags' }, [typeTag(q), h('span', { class: 'tag', text: q.chapter })]),
-      h('p', { class: 'stem' + (q.type === 'fill' ? ' stem-fill' : ''), text: q.stem }),
-      optionRows(q, optSel, optJudged, opts.mode, { hideWrong: !!opts.hideWrong, mark: !!opts.showAnswer }),
+      h('p', { class: 'stem' + ((q.type === 'fill' || q.type === 'essay') ? ' stem-fill' : ''), text: q.stem }),
+      optionRows(q, optSel, optJudged, opts.mode, { hideWrong: !!opts.hideWrong, mark: !!opts.showAnswer && !essay, lock: !!(opts.showAnswer || opts.lock) }),
       opts.hint ? h('p', { class: 'hint', text: opts.hint }) : null,
       opts.judged ? verdictBlock(q, opts.judged) : null,
-      (opts.judged || opts.showAnswer) ? analysisBlock(q) : null
+      showRef ? analysisBlock(q) : null
     ];
     return h('section', { class: 'card qcard' }, kids);
   }
@@ -2005,6 +2037,13 @@
     var sel = judged ? judged.selected : ((sess && sess.selections[q.id]) || []);
     var total = sess.ids.length;
     var idx = sess.index;
+    var revealed = !!(sess && sess.revealed && sess.revealed[q.id]);
+    var hint = null;
+    if (!recite && !judged) {
+      if (q.type === 'multi') hint = '多选题：选出全部正确项后点“确认答案”。';
+      else if (q.type === 'fill') hint = '填空题：每个空分别填写，填完后点“提交答案”。忽略空格与大小写。';
+      else if (q.type === 'essay') hint = revealed ? '对照参考答案，给自己判分。' : '主观题：先自己写下思路，再看参考答案；对照后点“我答对了/我答错了”。';
+    }
 
     var nodes = [
       h('div', { class: 'practice-modebar' }, [
@@ -2034,8 +2073,10 @@
         judged: recite ? null : judged,
         showAnswer: recite,
         hideWrong: recite && !!SETTINGS.hideWrong,
+        revealAnswer: q.type === 'essay' && revealed,
+        lock: recite,
         mode: 'practice',
-        hint: (!recite && !judged && q.type === 'multi') ? '多选题：选出全部正确项后点“确认答案”。' : ((!recite && !judged && q.type === 'fill') ? '填空题：每个空分别填写，填完后点“提交答案”。忽略空格与大小写。' : null)
+        hint: hint
       }),
       h('div', { class: 'navrow' }, [
         h('button', { class: 'btn', dataset: { act: 'prev' }, attrs: { type: 'button', disabled: idx === 0 ? true : null, 'aria-label': '上一题' }, text: '上一题' }),
@@ -2107,6 +2148,19 @@
           text: '提交答案'
         })
       ]));
+    }
+    if (!recite && !judged && q.type === 'essay') {
+      if (!revealed) {
+        nodes.push(h('div', { class: 'actionbar essay-bar' }, [
+          h('span', { class: 'actionbar-count', text: '主观题 · 自评' }),
+          h('button', { class: 'btn btn-primary', dataset: { act: 'essay-reveal' }, attrs: { type: 'button', 'aria-label': '查看参考答案' }, text: '查看参考答案' })
+        ]));
+      } else {
+        nodes.push(h('div', { class: 'actionbar essay-bar' }, [
+          h('button', { class: 'btn', dataset: { act: 'essay-self', ok: '0' }, attrs: { type: 'button', 'aria-label': '我答错了' }, text: '我答错了' }),
+          h('button', { class: 'btn btn-primary', dataset: { act: 'essay-self', ok: '1' }, attrs: { type: 'button', 'aria-label': '我答对了' }, text: '我答对了' })
+        ]));
+      }
     }
 
     return nodes;
@@ -2616,7 +2670,7 @@
         sel: exam.answers[q.id] || [],
         judged: null,
         mode: 'exam',
-        hint: q.type === 'multi' ? '多选题：点选可切换，交卷时按全对得分。' : (q.type === 'fill' ? '填空题：每个空分别填写，交卷后显示参考答案。' : '考试中不显示答案与解析，交卷后可逐题回顾。')
+        hint: q.type === 'multi' ? '多选题：点选可切换，交卷时按全对得分。' : (q.type === 'fill' ? '填空题：每个空分别填写，交卷后显示参考答案。' : (q.type === 'essay' ? '主观题：写出思路或代码，交卷后对照参考答案自评给分。' : '考试中不显示答案与解析，交卷后可逐题回顾。'))
       }),
       h('div', { class: 'navrow' }, [
         h('button', { class: 'btn', dataset: { act: 'exam-prev' }, attrs: { type: 'button', disabled: exam.index === 0 ? true : null, 'aria-label': '上一题' }, text: '上一题' }),
@@ -2677,6 +2731,7 @@
     var shorts = entries.filter(function (e) { return e.short; });
     var attainable = 0;
     entries.forEach(function (e) { attainable += e.draw * e.points; });
+    var pendingEssay = essayPendingCount(r.detail);
 
     var nodes = [
       h('section', { class: 'card score-hero' }, [
@@ -2693,6 +2748,7 @@
           h('div', { class: 'stat' }, [h('span', { class: 'stat-num', text: String(r.unanswered) }), h('span', { class: 'stat-label', text: '未答' })])
         ]),
         r.auto ? h('p', { class: 'hint', text: '时间到，已自动交卷。' }) : null,
+        pendingEssay ? h('p', { class: 'notice', text: '主观题还有 ' + pendingEssay + ' 题待自评，当前分数未计入主观题；请在下方逐题对照参考答案后自评。' }) : null,
         shorts.length ? h('p', { class: 'notice', text: '本库库存不足，已按上限抽题：' + shorts.map(function (e) { return TYPE_LABEL[e.type] + '实抽 ' + e.draw + ' / 卷面 ' + e.want; }).join('；') + '。满分仍按卷面 ' + fmtPts(r.maxScore) + ' 分计，本次可得分上限 ' + fmtPts(attainable) + ' 分。' }) : null,
         h('div', { class: 'type-scores' }, [typeScoreCards(entries, r.typeScores)])
       ]),
@@ -2706,17 +2762,24 @@
     r.detail.forEach(function (d, i) {
       var q = QMAP[d.id];
       if (!q) return;
-      var chipCls = d.unanswered ? '' : (d.ok ? ' ok' : ' bad');
+      var pending = q.type === 'essay' && !d.essayScored;
+      var chipCls = pending ? '' : (d.unanswered ? '' : (d.ok ? ' ok' : ' bad'));
+      var chipText = pending ? '待自评' : (d.unanswered ? '未答' : (d.ok ? '答对' : '答错'));
+      var scoreBtns = pending ? h('div', { class: 'essay-score-actions' }, [
+        h('button', { class: 'btn btn-sm', dataset: { act: 'essay-exam-score', id: d.id, full: '0' }, attrs: { type: 'button' }, text: '我答错了' }),
+        h('button', { class: 'btn btn-sm btn-primary', dataset: { act: 'essay-exam-score', id: d.id, full: '1' }, attrs: { type: 'button' }, text: '我答对了' })
+      ]) : null;
       list.appendChild(h('article', { class: 'review' }, [
         h('div', { class: 'review-head' }, [
           h('span', { class: 'review-idx', text: '第 ' + (i + 1) + ' 题' }),
           typeTag(q),
           h('span', { class: 'tag', text: q.chapter }),
-          h('span', { class: 'verdict-chip' + chipCls, text: d.unanswered ? '未答' : (d.ok ? '答对' : '答错') })
+          h('span', { class: 'verdict-chip' + chipCls, text: chipText })
         ]),
-        h('p', { class: 'stem' + (q.type === 'fill' ? ' stem-fill' : ''), text: q.stem }),
-        optionRows(q, d.selected, { ok: d.ok, selected: d.selected }, 'review'),
-        h('p', { class: 'answer-line', attrs: { style: 'margin-top:8px' }, text: '正确答案：' + answerText(q, q.answer) + ' · 你的答案：' + answerText(q, d.selected) }),
+        h('p', { class: 'stem' + ((q.type === 'fill' || q.type === 'essay') ? ' stem-fill' : ''), text: q.stem }),
+        optionRows(q, d.selected, { ok: !!d.ok, selected: d.selected }, 'review'),
+        h('p', { class: 'answer-line', attrs: { style: 'margin-top:8px' }, text: essayReviewLine(q, d) }),
+        scoreBtns,
         analysisBlock(q)
       ]));
     });
@@ -2740,17 +2803,19 @@
       var q = d && QMAP[d.id];
       if (!q) return;
       var sel = Array.isArray(d.selected) ? d.selected : [];
-      var chipCls = d.unanswered ? '' : (d.ok ? ' ok' : ' bad');
+      var pending = q.type === 'essay' && !d.essayScored;
+      var chipCls = pending ? '' : (d.unanswered ? '' : (d.ok ? ' ok' : ' bad'));
+      var chipText = pending ? '未自评' : (d.unanswered ? '未答' : (d.ok ? '答对' : '答错'));
       list.appendChild(h('article', { class: 'review' }, [
         h('div', { class: 'review-head' }, [
           h('span', { class: 'review-idx', text: '第 ' + (i + 1) + ' 题' }),
           typeTag(q),
           h('span', { class: 'tag', text: q.chapter }),
-          h('span', { class: 'verdict-chip' + chipCls, text: d.unanswered ? '未答' : (d.ok ? '答对' : '答错') })
+          h('span', { class: 'verdict-chip' + chipCls, text: chipText })
         ]),
-        h('p', { class: 'stem' + (q.type === 'fill' ? ' stem-fill' : ''), text: q.stem }),
+        h('p', { class: 'stem' + ((q.type === 'fill' || q.type === 'essay') ? ' stem-fill' : ''), text: q.stem }),
         optionRows(q, sel, { ok: d.ok, selected: sel }, 'review'),
-        h('p', { class: 'answer-line', attrs: { style: 'margin-top:8px' }, text: '正确答案：' + answerText(q, q.answer) + ' · 你的答案：' + answerText(q, sel) }),
+        h('p', { class: 'answer-line', attrs: { style: 'margin-top:8px' }, text: essayReviewLine(q, d) }),
         analysisBlock(q)
       ]));
     });
@@ -2781,6 +2846,7 @@
     var saved = (map && typeof map === 'object' && !Array.isArray(map)) ? map[tsKey] : null;
     var detail = (saved && Array.isArray(saved.detail)) ? saved.detail : null;
     var entries = historySpecEntries(rec, saved && saved.spec);
+    var pendingEssay = essayPendingCount(detail);
     var shorts = entries.filter(function (e) { return e.short; });
     var attainable = 0;
     entries.forEach(function (e) { attainable += (Number(e.draw) || 0) * (Number(e.points) || 0); });
@@ -2801,6 +2867,7 @@
           h('div', { class: 'stat' }, [h('span', { class: 'stat-num', text: String(rec.unanswered) }), h('span', { class: 'stat-label', text: '未答' })])
         ]),
         (saved && saved.auto) ? h('p', { class: 'hint', text: '时间到，已自动交卷。' }) : null,
+        pendingEssay ? h('p', { class: 'notice', text: '这场考试还有 ' + pendingEssay + ' 道主观题没有自评，当前成绩只含自动判分部分。' }) : null,
         shorts.length ? h('p', { class: 'notice', text: '本库库存不足，已按上限抽题：' + shorts.map(function (e) { return TYPE_LABEL[e.type] + '实抽 ' + e.draw + ' / 卷面 ' + e.want; }).join('；') + '。满分仍按卷面 ' + fmtPts(rec.maxScore == null ? 0 : rec.maxScore) + ' 分计，本次可得分上限 ' + fmtPts(attainable) + ' 分。' }) : null,
         h('div', { class: 'type-scores' }, [typeScoreCards(entries, rec.typeScores)])
       ]),
@@ -2878,6 +2945,7 @@
         h('span', { class: 'tag type-multi', text: '多选 ' + countTypeOf(b, 'multi') }),
         h('span', { class: 'tag type-judge', text: '判断 ' + countTypeOf(b, 'judge') }),
         h('span', { class: 'tag type-fill', text: '填空 ' + countTypeOf(b, 'fill') }),
+        h('span', { class: 'tag type-essay', text: '主观 ' + countTypeOf(b, 'essay') }),
         h('span', { class: 'tag', text: '模拟卷 ' + bankPaperText(b) }),
         h('span', { class: 'tag', text: '最近正确率 ' + (stat.rate == null ? '—' : stat.rate + '%') })
       ])
@@ -3036,7 +3104,7 @@
   }
 
   function allSpecForQuestions(qs) {
-    var counts = { single: 0, multi: 0, judge: 0, fill: 0 };
+    var counts = { single: 0, multi: 0, judge: 0, fill: 0, essay: 0 };
     (qs || []).forEach(function (q) { if (counts[q.type] != null) counts[q.type] += 1; });
     var out = {};
     TYPE_ORDER.forEach(function (t) {
@@ -3415,7 +3483,8 @@
       seed: seed,
       index: Math.min(opts.startIndex || 0, ids.length - 1),
       judged: {},
-      selections: {}
+      selections: {},
+      revealed: {}
     };
     view = { name: 'practice' };
     if (CUR) rmLS(kLastJudged(CUR.id));
@@ -3463,7 +3532,8 @@
       seed: l.seed || 1,
       index: Math.min(l.index || 0, ids.length - 1),
       judged: judged,
-      selections: selections
+      selections: selections,
+      revealed: {}
     };
     view = { name: 'practice' };
     saveLastSession();
@@ -3494,11 +3564,11 @@
     }, 800);
   }
 
-  function answerCurrent(selected) {
+  function answerCurrent(selected, forcedOk) {
     var q = currentQ();
     if (!q || !sess || ui.recite || sess.judged[q.id]) return;
     var sel = selected.slice();
-    var ok = sameAnswer(q, sel);
+    var ok = typeof forcedOk === 'boolean' ? forcedOk : sameAnswer(q, sel);
     sess.judged[q.id] = { ok: ok, selected: sel };
     var now = Date.now();
     var autoRemoved = false;
@@ -3524,7 +3594,7 @@
     saveLastSession();
     queueSync();
     render();
-    showToast(ok ? (autoRemoved ? '答对了，已移出错题本' : '答对了') : '已记入错题本');
+    showToast(ok ? (autoRemoved ? '答对了，已移出错题本' : (q.type === 'essay' ? '已记为掌握' : '答对了')) : '已记入错题本');
     if (ok) scheduleAutoNext();
   }
 
@@ -3618,6 +3688,21 @@
     var sel = sess.selections[q.id] || [];
     if (!fillAllFilled(q, sel)) { showToast('请先填完所有空'); return; }
     answerCurrent(sel.slice());
+  }
+
+  function revealEssay() {
+    var q = currentQ();
+    if (!q || !sess || q.type !== 'essay' || sess.judged[q.id]) return;
+    if (!sess.revealed) sess.revealed = {};
+    sess.revealed[q.id] = true;
+    render();
+  }
+
+  function selfAssessEssay(ok) {
+    var q = currentQ();
+    if (!q || !sess || q.type !== 'essay' || sess.judged[q.id]) return;
+    var sel = sess.selections[q.id] || [''];
+    answerCurrent(sel.slice(), !!ok);
   }
 
   function moveIndex(delta) {
@@ -3818,20 +3903,25 @@
       typeScores[e.type] = { got: 0, max: Math.round(e.want * e.points * 100) / 100, correct: 0, count: 0 };
       maxScore += e.want * e.points;
     });
-    var correct = 0, wrong = 0, unanswered = 0, sumGot = 0;
+    var correct = 0, wrong = 0, unanswered = 0, sumGot = 0, essayPending = 0;
     var detail = [];
     exam.ids.forEach(function (id) {
       var q = QMAP[id];
       if (!q) return;
       var sel = (exam.answers[id] || []).slice();
-      var isUn = !hasAnyAnswer(q, sel);
-      var ok = !isUn && sameAnswer(q, sel);
       var entry = null;
       for (var i = 0; i < entries.length; i++) { if (entries[i].type === q.type) { entry = entries[i]; break; } }
       var pts = entry ? entry.points : 0;
       var ts = typeScores[q.type];
       if (!ts) ts = typeScores[q.type] = { got: 0, max: 0, correct: 0, count: 0 };
       ts.count += 1;
+      if (q.type === 'essay') {
+        essayPending += 1;
+        detail.push({ id: id, selected: sel, ok: false, unanswered: false, essay: true, essayScored: false, selfScore: 0 });
+        return;
+      }
+      var isUn = !hasAnyAnswer(q, sel);
+      var ok = !isUn && sameAnswer(q, sel);
       if (!isUn) {
         var r = ensureRec(id);
         r.seen = true;
@@ -3865,13 +3955,13 @@
     exam.result = {
       total: exam.ids.length, correct: correct, wrong: wrong, unanswered: unanswered,
       score: score, maxScore: maxScoreR, rate: rate, usedSec: usedSec, auto: !!auto,
-      detail: detail, typeScores: typeScores
+      detail: detail, typeScores: typeScores, essayPending: essayPending
     };
     var ts = Date.now();
     store.examHistory.unshift({
       ts: ts, total: exam.ids.length, correct: correct, wrong: wrong,
       unanswered: unanswered, score: score, maxScore: maxScoreR, rate: rate,
-      typeScores: typeScores, usedSec: usedSec
+      typeScores: typeScores, usedSec: usedSec, essayPending: essayPending
     });
     if (store.examHistory.length > MAX_HISTORY) store.examHistory.length = MAX_HISTORY;
     persistExam();
@@ -3880,6 +3970,72 @@
     queueSync();
     view = { name: 'exam-result' };
     render(true);
+  }
+
+  function selfScoreExamEssay(qid, full) {
+    if (!exam || !exam.result || !exam.submitted) return;
+    var r = exam.result;
+    var d = null;
+    for (var i = 0; i < r.detail.length; i++) {
+      if (r.detail[i].id === qid && r.detail[i].essay) { d = r.detail[i]; break; }
+    }
+    if (!d || d.essayScored) return;
+    var q = QMAP[qid];
+    if (!q) return;
+    var pts = 0;
+    (exam.spec || []).forEach(function (e) { if (e.type === 'essay') pts = e.points; });
+    var now = Date.now();
+    d.essayScored = true;
+    d.ok = !!full;
+    d.selfScore = full ? pts : 0;
+    r.score = Math.round((r.score + d.selfScore) * 100) / 100;
+    if (full) r.correct += 1; else r.wrong += 1;
+    r.rate = r.total ? Math.round(r.correct * 100 / r.total) : 0;
+    r.essayPending = essayPendingCount(r.detail);
+    var ts = r.typeScores.essay;
+    if (ts) {
+      ts.got = Math.round((ts.got + d.selfScore) * 100) / 100;
+      if (full) ts.correct += 1;
+    }
+    var rec = ensureRec(qid);
+    rec.seen = true;
+    if (!rec.firstResult) { rec.firstResult = full ? 'correct' : 'wrong'; rec.firstAt = now; }
+    rec.lastResult = full ? 'correct' : 'wrong';
+    rec.lastAt = now;
+    if (full) rec.correctCount += 1;
+    else {
+      rec.wrongCount += 1;
+      rec.wrongAt = now;
+      rec.removed = false;
+      rec.removedAt = now;
+    }
+    persistProgress();
+    var hist = store.examHistory[0];
+    if (hist) {
+      hist.score = r.score;
+      hist.correct = r.correct;
+      hist.wrong = r.wrong;
+      hist.rate = r.rate;
+      hist.typeScores = r.typeScores;
+      hist.essayPending = essayPendingCount(r.detail);
+      persistExam();
+      if (hist.ts != null) saveExamDetail(hist.ts, { detail: r.detail, spec: exam.spec || [], total: r.total, auto: r.auto });
+    }
+    queueSync();
+    render();
+    showToast(full ? '已记为答对，加 ' + fmtPts(d.selfScore) + ' 分' : '已记为答错');
+  }
+
+  function essayPendingCount(detail) {
+    var n = 0;
+    (detail || []).forEach(function (d) { if (d && d.essay && !d.essayScored) n += 1; });
+    return n;
+  }
+
+  function essayReviewLine(q, d) {
+    if (q.type !== 'essay') return '正确答案：' + answerText(q, q.answer) + ' · 你的答案：' + answerText(q, d.selected);
+    if (d.essayScored) return '自评：' + (d.ok ? '答对' : '答错') + '，' + fmtPts(d.selfScore || 0) + ' 分';
+    return '主观题：先看参考答案，再点下面“我答对了/我答错了”。';
   }
 
   function tick() {
@@ -4733,6 +4889,8 @@
     if (act === 'judge') { judgeFromButton(btn); return; }
     if (act === 'confirm-multi') { confirmMulti(); return; }
     if (act === 'fill-submit') { submitFill(); return; }
+    if (act === 'essay-reveal') { revealEssay(); return; }
+    if (act === 'essay-self') { selfAssessEssay(btn.getAttribute('data-ok') === '1'); return; }
     if (act === 'practice-mode') {
       var reciteOn = btn.getAttribute('data-mode') === 'recite';
       if (!!ui.recite !== reciteOn) {
@@ -4937,6 +5095,7 @@
       return;
     }
     if (act === 'exam-pick') { examPick(btn); return; }
+    if (act === 'essay-exam-score') { selfScoreExamEssay(btn.getAttribute('data-id'), btn.getAttribute('data-full') === '1'); return; }
     if (act === 'exam-prev') { if (exam && exam.index > 0) { exam.index--; saveExamSession(); render(true); } return; }
     if (act === 'exam-next') { if (exam && exam.index < exam.ids.length - 1) { exam.index++; saveExamSession(); render(true); } return; }
     if (act === 'exam-jump') {
@@ -5128,6 +5287,16 @@
   document.addEventListener('input', function (ev) {
     var t = ev.target;
     if (!t || !t.getAttribute) return;
+    if (t.classList && t.classList.contains('essay-input')) {
+      var qe = null;
+      if (view.name === 'practice' && sess) qe = currentQ();
+      else if (view.name === 'exam' && exam) qe = examCurrent();
+      if (!qe || qe.type !== 'essay') return;
+      var eh = (view.name === 'practice') ? sess.selections : exam.answers;
+      eh[qe.id] = [t.value];
+      if (view.name === 'exam') saveExamSession();
+      return;
+    }
     var fillIdx = t.getAttribute('data-fill-index');
     if (fillIdx != null) {
       var fi = parseInt(fillIdx, 10);
